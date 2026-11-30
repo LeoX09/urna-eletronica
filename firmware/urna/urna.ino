@@ -43,8 +43,8 @@ const byte LED_VERMELHO = 28;
 const byte LED_AMARELO = 32;
 const byte LED_VERDE = 34;
 
-const byte pinosLed[3] = {LED_VERDE, LED_AMARELO, LED_VERMELHO};
-enum ModoLed : byte { LED_OFF, LED_ON, LED_PISCA };
+const byte pinosLed[3] = {LED_VERDE, LED_AMARELO, LED_VERMELHO};  // Array com os Leds
+enum ModoLed : byte { LED_OFF, LED_ON, LED_PISCA }; // Lista de estados dos leds
 byte modoLed[3] = {LED_OFF, LED_OFF, LED_OFF};
 
 const unsigned int PERIODO_PISCA = 500;
@@ -52,6 +52,7 @@ const unsigned int PERIODO_PISCA = 500;
 bool erroAtivo = false;
 unsigned long erroInicio = 0;
 
+// 
 enum Estado : byte {
   AGUARDANDO_CONFIG,
   PRONTA,
@@ -84,7 +85,7 @@ struct Candidato {
   uint16_t votos;
 };
 
-char modo = ' ';
+char modo = ' '; // variável que vai receber o modo
 byte totalCandidatos = 0;
 uint16_t totalEleitores = 0;
 uint16_t brancos[5] = {0, 0, 0, 0, 0};
@@ -96,6 +97,7 @@ byte qtd = 0;
 int8_t candidatoAtualIdx = -1;
 int8_t votosPendentes[5] = {-1, -1, -1, -1, -1};
 
+// Função que vai retornar o número de etapas
 byte totalEtapas() {
   if (modo == 'M') return 2;
   if (modo == 'F') return 5;
@@ -137,6 +139,7 @@ const __FlashStringHelper* labelCargoLCD(char cargo) {
   return F("Votos: ");
 }
 
+// Retornar a quantidade de caracteres pro LCD
 byte colunaInicialLCD(char cargo) {
   if (cargo == 'S') return 9;
   if (cargo == 'V' || cargo == 'P') return 10;
@@ -148,6 +151,7 @@ int enderecoCandidato(byte idx) {
   return sizeof(Cabecalho) + (idx * sizeof(Candidato));
 }
 
+// Verifica na memória se o candidato existe 
 bool carregarEEPROM() {
   Cabecalho cab;
   EEPROM.get(0, cab);
@@ -167,6 +171,7 @@ bool carregarEEPROM() {
   return true;
 }
 
+// Grava na memória o voto e total de candidatos
 void salvarEEPROM() {
   Cabecalho cab;
   cab.magic = MAGIC;
@@ -182,6 +187,7 @@ void salvarEEPROM() {
   EEPROM.put(0, cab);
 }
 
+// Algoritmo que busca na memoria o candidato
 int8_t buscarCandidatoEEPROM(char cargo, const char* num, Candidato &destino) {
   for (byte i = 0; i < totalCandidatos; i++) {
     EEPROM.get(enderecoCandidato(i), destino);
@@ -192,6 +198,7 @@ int8_t buscarCandidatoEEPROM(char cargo, const char* num, Candidato &destino) {
   return -1;
 }
 
+// Função pra verificar se abertou algum dos três botões
 bool apertou(byte pino) {
   if (digitalRead(pino) == HIGH) {
     delay(30);
@@ -250,6 +257,7 @@ void atualizarLeds() {
   }
 }
 
+// Uso millis no luagar de delay para não travar o arduino completamente
 void aplicarLeds() {
   bool faseLigada = ((millis() / PERIODO_PISCA) % 2) == 0;
 
@@ -274,6 +282,8 @@ void iniciarErroLed() {
   erroInicio = millis();
 }
 
+// Máquina de estados
+// Ponteiro para indicar que o retorno na memória Flash do arduino
 const __FlashStringHelper* nomeEstado(byte e) {
   switch (e) {
     case AGUARDANDO_CONFIG: return F("AGUARDANDO_CONFIG");
@@ -285,14 +295,15 @@ const __FlashStringHelper* nomeEstado(byte e) {
   return F("?");
 }
 
+// Config da tela default para o inicio de qualquer votação
 void telaDigitando() {
   char cargo = cargoDaEtapa(etapaAtual);
   lcd.clear();
   lcd.setCursor(0, 0);
   lcd.print(labelCargoLCD(cargo));
   qtd = 0;
-  numero[0] = '\0';
-  candidatoAtualIdx = -1;
+  numero[0] = '\0'; // Serve pra limpar os digitos do LCD
+  candidatoAtualIdx = -1; // Serve pra limpar o nome do candidato do LCD
   atualizarLeds();
 }
 
@@ -353,34 +364,30 @@ void erroComando() {
   iniciarErroLed();
 }
 
+// Stream canal recebe o argumento vindo do canal de comunicação serial ou bt
 void cadastrarCandidato(Stream &canal) {
-  char linha[36];
-  byte len = canal.readBytesUntil('\n', linha, sizeof(linha) - 1);
-  linha[len] = '\0';
-
-  while (len > 0 && (linha[len - 1] == '\r' || linha[len - 1] == ' ')) {
-    linha[--len] = '\0';
-  }
+  String texto = canal.readStringUntil('\n');
+  texto.trim(); // Remove \r e espaços das pontas automaticamente
 
   if (estado != PRONTA || totalCandidatos >= MAX_CANDIDATOS) {
     erroComando();
     return;
   }
 
-  char* virgula2 = strchr(linha + 2, ',');
-  if (linha[1] != ',' || virgula2 == NULL) {
+  int idxVirgula2 = texto.indexOf(',', 2); // Procura ',' a partir do índice 2
+
+  if (texto.charAt(1) != ',' || idxVirgula2 == -1) {
     erroComando();
     return;
   }
 
-  *virgula2 = '\0';
+  String numStr = texto.substring(2, idxVirgula2); // Pega o texto entre as vírgulas
+  String nomeStr = texto.substring(idxVirgula2 + 1); // Pega tudo após a 2ª vírgula
 
   Candidato temp;
-  temp.cargo = toupper(linha[0]);
-  strncpy(temp.numero, linha + 2, TAM_NUM);
-  temp.numero[TAM_NUM] = '\0';
-  strncpy(temp.nome, virgula2 + 1, TAM_NOME);
-  temp.nome[TAM_NOME] = '\0';
+  temp.cargo = toupper(texto.charAt(0));
+  numStr.toCharArray(temp.numero, TAM_NUM + 1);
+  nomeStr.toCharArray(temp.nome, TAM_NOME + 1);
   temp.votos = 0;
 
   EEPROM.put(enderecoCandidato(totalCandidatos), temp);
@@ -392,6 +399,7 @@ void cadastrarCandidato(Stream &canal) {
   saida.println(temp.numero);
 }
 
+// Canal processamento dos votos
 void processarComando(char c, Stream &canal) {
   switch (c) {
     case 'M':
@@ -408,11 +416,13 @@ void processarComando(char c, Stream &canal) {
         erroComando();
       }
       break;
-
+    
+    // Cadastrando Candidatos
     case 'P':
       cadastrarCandidato(canal);
       break;
-
+    
+    
     case 'A':
       if (estado == PRONTA) {
         saida.println(F("OK ABRIR"));
@@ -559,11 +569,13 @@ void avancarEtapa() {
 }
 
 void tratarVoto() {
+  // Cabeçalho da etapa atual recebe o cargo, qtd. de dig e qtd. caracteres
   char cargo = cargoDaEtapa(etapaAtual);
   byte digEsperados = digitosDaEtapa(etapaAtual);
   byte colBase = colunaInicialLCD(cargo);
 
   char tecla = teclado.getKey();
+  // Tratamento do teclado aceitar apenas números e não passar da qtd de dig.
   if (tecla >= '0' && tecla <= '9' && qtd < digEsperados) {
     numero[qtd] = tecla;
     lcd.setCursor(colBase + qtd, 0);
@@ -585,6 +597,7 @@ void tratarVoto() {
   }
 
   if (apertou(BTN_CORRIGE)) {
+    lcd.print(F("APAGADO!"));
     telaDigitando();
   }
 
@@ -603,6 +616,7 @@ void tratarVoto() {
   }
 }
 
+// Função que vai ler o monitor serial
 void lerCanal(Stream &canal) {
   while (canal.available() > 0) {
     char c = canal.read();
@@ -629,8 +643,8 @@ void setup() {
 
   lcd.init();
   lcd.backlight();
-
-  Serial.println(F("Comandos: M F P<cargo,num,nome> A L C E R Z S"));
+  
+  Serial.println(F("Comandos: M F P[cargo,num,nome] A L C E R Z S"));
 
   if (carregarEEPROM()) {
     Serial.print(F("EEPROM: recuperado ESTADO:"));

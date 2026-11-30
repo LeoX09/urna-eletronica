@@ -19,6 +19,7 @@ const NOMES_CARGOS = {
 };
 
 let modoAtual = '';
+let candidatosCadastrados = [];
 
 function formatarLCD(l1, l2) {
   const pad = s => (String(s || '') + '                ').slice(0, 16);
@@ -86,6 +87,7 @@ async function enviarCmd(cmd) {
 function atualizarCargosSelect(modo) {
   if (modo === modoAtual) return;
   modoAtual = modo;
+  candidatosCadastrados = [];
   const sel = document.getElementById('selCargo');
   const lista = CARGOS[modo] || [];
   sel.innerHTML = lista.map(c => `<option value="${c.cod}" data-dig="${c.dig}">${c.nome} (${c.dig} dígitos)</option>`).join('');
@@ -103,11 +105,30 @@ function ajustarDigitos() {
 
 async function cadastrar(e) {
   e.preventDefault();
-  const payload = {
-    cargo: document.getElementById('selCargo').value,
-    numero: document.getElementById('inpNumero').value,
-    nome: document.getElementById('inpNome').value
-  };
+
+  const cargo = document.getElementById('selCargo').value;
+  const numero = document.getElementById('inpNumero').value.trim();
+  const nome = document.getElementById('inpNome').value.trim();
+
+  if (!numero || !nome) {
+    return alert('Preencha o número e o nome do candidato.');
+  }
+
+  const numeroDuplicado = candidatosCadastrados.some(
+    c => c.cargo === cargo && c.numero === numero
+  );
+  if (numeroDuplicado) {
+    return alert(`Já existe um candidato cadastrado para ${NOMES_CARGOS[cargo]} com o número ${numero}.`);
+  }
+
+  const nomeDuplicado = candidatosCadastrados.some(
+    c => c.cargo === cargo && c.nome.toLowerCase() === nome.toLowerCase()
+  );
+  if (nomeDuplicado) {
+    return alert(`O candidato "${nome}" já está cadastrado para ${NOMES_CARGOS[cargo]}.`);
+  }
+
+  const payload = { cargo, numero, nome };
   const res = await fetch('/api/candidato', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -115,6 +136,8 @@ async function cadastrar(e) {
   });
   const data = await res.json();
   if (!data.ok) return alert(data.erro || 'Erro ao cadastrar');
+
+  candidatosCadastrados.push(payload);
   document.getElementById('inpNumero').value = '';
   document.getElementById('inpNome').value = '';
   atualizarUI(data.status);
@@ -166,6 +189,7 @@ async function apurar() {
 async function zerarUrna() {
   if (!confirm('Tem certeza que deseja apagar TODOS os candidatos e votos da EEPROM?')) return;
   await enviarCmd('Z');
+  candidatosCadastrados = [];
   document.getElementById('areaBoletim').innerHTML = '';
   document.getElementById('resumoApuracao').innerHTML = 'Encerre a votação para liberar a leitura do comando <code>R</code>.';
 }
@@ -178,6 +202,12 @@ function atualizarUI(st) {
   document.getElementById('stModo').textContent = st.modo === 'M' ? 'Municipal' : (st.modo === 'F' ? 'Federal' : 'Não definido');
   document.getElementById('stCand').textContent = `${st.candidatos} / 38`;
   document.getElementById('stEleit').textContent = st.eleitores;
+
+  if (Array.isArray(st.lista_candidatos)) {
+    candidatosCadastrados = st.lista_candidatos;
+  } else if (st.candidatos === 0) {
+    candidatosCadastrados = [];
+  }
 
   atualizarEspelhoLCD(st);
 
